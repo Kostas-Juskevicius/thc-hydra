@@ -1066,13 +1066,33 @@ void kill_children(int32_t signo) {
   exit(0);
 }
 
+#ifdef HAVE_ZLIB
+static gzFile hydra_gzdopen_dup(FILE *fd) {
+  gzFile fp;
+  int dup_fd;
+
+  // gzdopen() takes ownership of the descriptor and closes it on gzclose().
+  dup_fd = dup(fileno(fd));
+  if (dup_fd < 0)
+    bail("Could not duplicate file descriptor for zlib input");
+
+  fp = gzdopen(dup_fd, "r");
+  if (fp == Z_NULL) {
+    close(dup_fd);
+    bail("Could not open zlib stream for input file");
+  }
+
+  return fp;
+}
+#endif
+
 uint64_t countlines(FILE *fd, int32_t colonmode) {
   size_t clines = 0;
   char *buf = malloc(MAXLINESIZE);
   int32_t only_one_empty_line = 0;
 
 #ifdef HAVE_ZLIB
-  gzFile fp = gzdopen(fileno(fd), "r");
+  gzFile fp = hydra_gzdopen_dup(fd);
 #else
   FILE *fp = fd;
 #endif
@@ -1100,7 +1120,8 @@ uint64_t countlines(FILE *fd, int32_t colonmode) {
     }
   }
 #ifdef HAVE_ZLIB
-  gzrewind(fp);
+  gzclose(fp);
+  rewind(fd);
 #else
   rewind(fp);
 #endif
@@ -1115,7 +1136,7 @@ void fill_mem(char *ptr, FILE *fd, int32_t colonmode) {
 
   int read_flag = 0;
 #ifdef HAVE_ZLIB
-  gzFile fp = gzdopen(fileno(fd), "r");
+  gzFile fp = hydra_gzdopen_dup(fd);
 
   while (!gzeof(fp) && !read_flag) {
     if (gzgets(fp, tmp, MAXLINESIZE) != NULL) {
@@ -1158,9 +1179,7 @@ void fill_mem(char *ptr, FILE *fd, int32_t colonmode) {
     }
   }
 #ifdef HAVE_ZLIB
-  if (fp != Z_NULL) gzclose(fp);
-#else
-  if (fp) fclose(fp);
+  gzclose(fp);
 #endif
 }
 
@@ -3506,6 +3525,8 @@ int main(int argc, char *argv[]) {
           bail("Could not allocate enough memory for login file data");
         memset(login_ptr, 0, hydra_brains.sizelogin + hydra_brains.countlogin + 8);
         fill_mem(login_ptr, lfp, 0);
+        fclose(lfp);
+        lfp = NULL;
       } else {
         login_ptr = hydra_options.login;
         hydra_brains.sizelogin = strlen(hydra_options.login) + 1;
@@ -3545,6 +3566,8 @@ int main(int argc, char *argv[]) {
           bail("Could not allocate enough memory for password file data");
         memset(pass_ptr, 0, hydra_brains.sizepass + hydra_brains.countpass + 8);
         fill_mem(pass_ptr, pfp, 0);
+        fclose(pfp);
+        pfp = NULL;
       } else {
         if (hydra_options.pass != NULL) {
           pass_ptr = hydra_options.pass;
@@ -3603,6 +3626,8 @@ int main(int argc, char *argv[]) {
         bail("Could not allocate enough memory for colon file data");
       memset(csv_ptr, 0, hydra_brains.sizelogin + 2 * hydra_brains.countlogin + 8);
       fill_mem(csv_ptr, cfp, 1);
+      fclose(cfp);
+      cfp = NULL;
       // printf("count: %d, size: %d\n", hydra_brains.countlogin,
       // hydra_brains.sizelogin); hydra_dump_data(csv_ptr,
       // hydra_brains.sizelogin
@@ -3667,6 +3692,8 @@ int main(int argc, char *argv[]) {
         bail("Could not allocate enough memory for target file data");
       memset(servers_ptr, 0, sizeinfile + countservers + 8);
       fill_mem(servers_ptr, ifp, 0);
+      fclose(ifp);
+      ifp = NULL;
       sizeservers = sizeinfile;
       tmpptr = servers_ptr;
       for (i = 0; i < countinfile; i++) {
