@@ -2256,7 +2256,7 @@ int main(int argc, char *argv[]) {
   char *outfile_format_tmp;
   FILE *lfp = NULL, *pfp = NULL, *cfp = NULL, *ifp = NULL, *rfp = NULL, *proxyfp, *filecloser = NULL;
   size_t countinfile = 1, sizeinfile = 0;
-  uint64_t math2;
+  uint64_t math2, status_start_sent = 0, status_sent;
   int32_t i = 0, j = 0, k, error = 0, modusage = 0, ignore_restore = 0, do_switch;
   int32_t head_no = 0, target_no = 0, exit_condition = 0, readres;
   time_t starttime, elapsed_status, elapsed_restore, status_print = 59, tmp_time;
@@ -4111,6 +4111,7 @@ int main(int argc, char *argv[]) {
     hydra_service_init(i);
 
   starttime = elapsed_status = elapsed_restore = time(NULL);
+  status_start_sent = hydra_brains.sent;
   fflush(stdout);
   fflush(stderr);
   fflush(hydra_brains.ofp);
@@ -4387,10 +4388,11 @@ int main(int argc, char *argv[]) {
 
     if (time(NULL) - elapsed_status > status_print) {
       elapsed_status = time(NULL);
+      status_sent = hydra_brains.sent - status_start_sent;
       tmp_time = elapsed_status - starttime;
       if (tmp_time < 1)
         tmp_time = 1;
-      tmp_time = hydra_brains.sent / tmp_time;
+      tmp_time = status_sent / tmp_time;
       if (tmp_time < 1)
         tmp_time = 1;
       if (debug == 0) {
@@ -4405,14 +4407,16 @@ int main(int argc, char *argv[]) {
       for (j = 0; j < hydra_options.max_use; j++)
         if (hydra_heads[j]->active >= HEAD_UNUSED)
           k++;
+      // Keep total progress across restored sessions, but base rate and ETA on
+      // attempts made since this process started.
       printf("[STATUS] %.2f tries/min, %" hPRIu64 " tries in %02" hPRIu64 ":%02" hPRIu64 "h, %" hPRIu64 " to do in %02" hPRIu64 ":%02" hPRIu64 "h, %d active\n",
-             (1.0 * hydra_brains.sent) / (((elapsed_status - starttime) * 1.0) / 60),                                                                                               // tries/min
-             hydra_brains.sent,                                                                                                                                                     // tries
+             (1.0 * status_sent) / (((elapsed_status - starttime) * 1.0) / 60),                                                                                                    // tries/min
+             status_sent,                                                                                                                                                            // tries
              (uint64_t)((elapsed_status - starttime) / 3600),                                                                                                                       // hours
              (uint64_t)(((elapsed_status - starttime) % 3600) / 60),                                                                                                                // minutes
              (hydra_brains.todo_all + total_redo_count) - hydra_brains.sent != 0 ? (hydra_brains.todo_all + total_redo_count) - hydra_brains.sent : 1,                              // left todo
-             (uint64_t)(((double)(hydra_brains.todo_all + total_redo_count) - hydra_brains.sent) / ((double)hydra_brains.sent / (elapsed_status - starttime))) / 3600,              // hours
-             (((uint64_t)(((double)(hydra_brains.todo_all + total_redo_count) - hydra_brains.sent) / ((double)hydra_brains.sent / (elapsed_status - starttime))) % 3600) / 60) + 1, // min
+             (uint64_t)(((double)(hydra_brains.todo_all + total_redo_count) - hydra_brains.sent) / ((double)(status_sent != 0 ? status_sent : 1) / (elapsed_status - starttime))) / 3600,              // hours
+             (((uint64_t)(((double)(hydra_brains.todo_all + total_redo_count) - hydra_brains.sent) / ((double)(status_sent != 0 ? status_sent : 1) / (elapsed_status - starttime))) % 3600) / 60) + 1, // min
              k);
       hydra_debug(0, "STATUS");
     }
